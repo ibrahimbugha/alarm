@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Alarm Button</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2245%22 fill=%22%23e01010%22/></svg>">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #15151b; color: #eee; }
@@ -75,6 +76,7 @@
   <h2>Alarm sound</h2>
   <div class="row">
     <select id="sound" style="flex:1">
+      <option value="war" selected>🚨 War siren</option>
       <option value="siren">🚓 Siren</option>
       <option value="beep">⏰ Beep beep</option>
       <option value="buzzer">📢 Buzzer</option>
@@ -150,7 +152,7 @@ function refresh() {
 
 /* ---------- Sound ---------- */
 $('sound').onchange = () => { stopAlarm(); if ($('sound').value === 'custom' && !customURL) $('soundInput').click(); };
-$('soundInput').addEventListener('cancel', () => { if (!customURL) $('sound').value = 'siren'; });
+$('soundInput').addEventListener('cancel', () => { if (!customURL) $('sound').value = 'war'; });
 $('soundInput').onchange = e => {
   const f = e.target.files[0];
   if (!f) return;
@@ -166,9 +168,9 @@ function startAlarm() {
   ringing = true;
   const type = $('sound').value;
 
-  if (type === 'custom') {
-    if (!customURL) { $('soundInput').click(); ringing = false; return; }
-    audioEl = new Audio(customURL); audioEl.loop = true; audioEl.play().catch(() => {});
+  if (type === 'custom' || type === 'war') {
+    if (type === 'custom' && !customURL) { $('soundInput').click(); ringing = false; return; }
+    audioEl = new Audio(type === 'war' ? 'war-siren.mp3' : customURL); audioEl.loop = true; audioEl.play().catch(() => {});
     return;
   }
 
