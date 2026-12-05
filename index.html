@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alarm Button</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #15151b; color: #eee; }
+  #menu { max-width: 520px; margin: 0 auto; padding: 24px 18px 40px; display: flex; flex-direction: column; gap: 14px; }
+  h1 { margin: 0; font-size: 28px; text-align: center; }
+  h2 { margin: 6px 0 0; font-size: 16px; color: #aaa; font-weight: 600; }
+  .tabs { display: flex; gap: 8px; }
+  .tabs button { flex: 1; }
+  button, select, input[type=file]::file-selector-button {
+    font: inherit; border: 0; border-radius: 10px; padding: 12px 14px; cursor: pointer;
+    background: #2a2a35; color: #eee;
+  }
+  .tabs button.on { background: #e23b3b; color: #fff; }
+  select { width: 100%; }
+  textarea { width: 100%; font: inherit; font-size: 18px; padding: 12px; border-radius: 10px; border: 0; background: #2a2a35; color: #eee; resize: vertical; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .row label { display: flex; align-items: center; gap: 8px; }
+  input[type=color] { width: 46px; height: 36px; border: 0; background: none; padding: 0; cursor: pointer; }
+  .preview { background: #0c0c10; border-radius: 12px; min-height: 180px; display: grid; place-items: center; overflow: hidden; }
+  .preview img { max-width: 100%; max-height: 300px; display: block; }
+  .preview span { color: #666; }
+  #go { background: #e23b3b; color: #fff; font-size: 20px; font-weight: 700; padding: 16px; }
+  #go:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* Full screen stage */
+  #stage { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; z-index: 10; }
+  #stage[hidden] { display: none; }
+  #full { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #flash { position: absolute; inset: 0; background: red; opacity: 0; pointer-events: none; }
+  #stage.ringing #flash { animation: flash .5s infinite alternate; }
+  #red {
+    position: absolute; bottom: 5vh; left: 50%; transform: translateX(-50%);
+    width: min(22vh, 160px); height: min(22vh, 160px); border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ff7a7a, #e01010 55%, #8a0000);
+    box-shadow: 0 8px 0 #600, 0 12px 30px rgba(0,0,0,.6); border: 6px solid #333;
+    transition: transform .08s, box-shadow .08s;
+  }
+  #red:active { transform: translateX(-50%) translateY(6px); box-shadow: 0 2px 0 #600, 0 6px 16px rgba(0,0,0,.6); }
+  #stage.ringing #red { animation: pulse .5s infinite alternate; }
+  #exit { position: absolute; top: 14px; right: 14px; background: rgba(0,0,0,.5); font-size: 20px; padding: 8px 14px; }
+  @keyframes flash { to { opacity: .35; } }
+  @keyframes pulse { to { box-shadow: 0 8px 0 #600, 0 0 60px 20px rgba(255,0,0,.8); } }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>🚨 Alarm Button</h1>
+
+  <div class="tabs">
+    <button data-tab="upload" class="on">📷 Upload photo</button>
+    <button data-tab="make">✏️ Make photo</button>
+  </div>
+
+  <section id="tab-upload">
+    <input type="file" id="photoInput" accept="image/*">
+  </section>
+
+  <section id="tab-make" hidden>
+    <textarea id="txt" rows="2" placeholder="Type something...">STOP!</textarea>
+    <div class="row" style="margin-top:10px">
+      <label>Background <input type="color" id="bg" value="#111111"></label>
+      <label>Text <input type="color" id="fg" value="#ffdd00"></label>
+    </div>
+  </section>
+
+  <div class="preview" id="previewBox"><span>No photo yet</span></div>
+
+  <h2>Alarm sound</h2>
+  <div class="row">
+    <select id="sound" style="flex:1">
+      <option value="siren">🚓 Siren</option>
+      <option value="beep">⏰ Beep beep</option>
+      <option value="buzzer">📢 Buzzer</option>
+      <option value="bell">🔔 School bell</option>
+      <option value="custom">🎵 My own sound file…</option>
+    </select>
+    <button id="test">▶ Test</button>
+  </div>
+  <input type="file" id="soundInput" accept="audio/*" hidden>
+  <small id="soundName" style="color:#888"></small>
+
+  <button id="go" disabled>⛶ Full screen</button>
+</div>
+
+<div id="stage" hidden>
+  <img id="full" alt="">
+  <div id="flash"></div>
+  <button id="red" aria-label="Alarm"></button>
+  <button id="exit">✕</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let mode = 'upload', photoURL = null, customURL = null;
+
+/* ---------- Tabs ---------- */
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  mode = b.dataset.tab;
+  $('tab-upload').hidden = mode !== 'upload';
+  $('tab-make').hidden = mode !== 'make';
+  refresh();
+});
+
+/* ---------- Photo: upload ---------- */
+$('photoInput').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (photoURL) URL.revokeObjectURL(photoURL);
+  photoURL = URL.createObjectURL(f);
+  refresh();
+};
+
+/* ---------- Photo: make from text ---------- */
+function makeTextPhoto() {
+  const c = document.createElement('canvas');
+  c.width = 1600; c.height = 900;
+  const g = c.getContext('2d');
+  g.fillStyle = $('bg').value; g.fillRect(0, 0, c.width, c.height);
+  const lines = ($('txt').value.trim() || ' ').split('\n');
+  // shrink font until the longest line fits
+  let size = 400;
+  do {
+    g.font = `900 ${size}px system-ui, sans-serif`;
+    size -= 8;
+  } while (size > 20 && (Math.max(...lines.map(l => g.measureText(l).width)) > c.width * 0.9
+                         || lines.length * size * 1.15 > c.height * 0.75));
+  g.fillStyle = $('fg').value; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const lh = size * 1.15, top = c.height * 0.42 - (lines.length - 1) * lh / 2; // a bit high, leaves room for the button
+  lines.forEach((l, i) => g.fillText(l, c.width / 2, top + i * lh));
+  return c.toDataURL('image/png');
+}
+['txt', 'bg', 'fg'].forEach(id => $(id).oninput = refresh);
+
+function currentPhoto() { return mode === 'make' ? makeTextPhoto() : photoURL; }
+
+function refresh() {
+  const src = currentPhoto();
+  $('previewBox').innerHTML = src ? `<img src="${src}">` : '<span>No photo yet</span>';
+  $('go').disabled = !src;
+}
+
+/* ---------- Sound ---------- */
+$('sound').onchange = () => { if ($('sound').value === 'custom') $('soundInput').click(); };
+$('soundInput').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (customURL) URL.revokeObjectURL(customURL);
+  customURL = URL.createObjectURL(f);
+  $('soundName').textContent = '🎵 ' + f.name;
+};
+
+let ctx, nodes = [], timer = null, audioEl = null, ringing = false;
+
+function startAlarm() {
+  stopAlarm();
+  ringing = true;
+  const type = $('sound').value;
+
+  if (type === 'custom') {
+    if (!customURL) { $('soundInput').click(); ringing = false; return; }
+    audioEl = new Audio(customURL); audioEl.loop = true; audioEl.play();
+    return;
+  }
+
+  ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+  ctx.resume();
+  const out = ctx.createGain(); out.connect(ctx.destination);
+  const osc = ctx.createOscillator(); osc.connect(out);
+  nodes.push(osc, out);
+
+  // gate = turn the sound on/off in a rhythm
+  const gate = (onMs, offMs, vol) => {
+    let on = true;
+    out.gain.value = vol;
+    timer = setInterval(() => {
+      on = !on;
+      out.gain.setValueAtTime(on ? vol : 0, ctx.currentTime);
+    }, on ? onMs : offMs);
+  };
+
+  if (type === 'siren') {            // pitch slides up and down
+    osc.type = 'sawtooth'; osc.frequency.value = 850; out.gain.value = 0.2;
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.frequency.value = 0.7; depth.gain.value = 350;
+    lfo.connect(depth).connect(osc.frequency); lfo.start(); nodes.push(lfo, depth);
+  } else if (type === 'beep') {       // short high beeps
+    osc.type = 'square'; osc.frequency.value = 1000; gate(150, 150, 0.15);
+  } else if (type === 'buzzer') {     // low harsh buzz
+    osc.type = 'sawtooth'; osc.frequency.value = 140; gate(450, 450, 0.35);
+  } else if (type === 'bell') {       // fast wobble = ringing bell
+    osc.type = 'triangle'; osc.frequency.value = 1250; out.gain.value = 0.2;
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.type = 'square'; lfo.frequency.value = 24; depth.gain.value = 0.2;
+    lfo.connect(depth).connect(out.gain); lfo.start(); nodes.push(lfo, depth);
+  }
+  osc.start();
+}
+
+function stopAlarm() {
+  ringing = false;
+  clearInterval(timer); timer = null;
+  nodes.forEach(n => { try { n.stop && n.stop(); } catch {} try { n.disconnect(); } catch {} });
+  nodes = [];
+  if (audioEl) { audioEl.pause(); audioEl = null; }
+  $('stage').classList.remove('ringing');
+  $('test').textContent = '▶ Test';
+}
+
+$('test').onclick = () => {
+  if (ringing) return stopAlarm();
+  startAlarm();
+  if (ringing) $('test').textContent = '■ Stop';
+};
+
+/* ---------- Full screen ---------- */
+$('go').onclick = async () => {
+  stopAlarm();
+  $('full').src = currentPhoto();
+  $('menu').hidden = true;
+  $('stage').hidden = false;
+  try { await $('stage').requestFullscreen(); } catch {} // if blocked, it still fills the window
+};
+
+// Red button: press = alarm on, press again = alarm off
+$('red').onclick = () => {
+  if (ringing) return stopAlarm();
+  startAlarm();
+  if (ringing) $('stage').classList.add('ringing');
+};
+
+function backToMenu() {
+  stopAlarm();
+  $('stage').hidden = true;
+  $('menu').hidden = false;
+  if (document.fullscreenElement) document.exitFullscreen();
+}
+$('exit').onclick = backToMenu;
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && !$('stage').hidden) backToMenu(); });
+document.addEventListener('keydown', e => { if (e.key === ' ' && !$('stage').hidden) { e.preventDefault(); $('red').click(); } });
+</script>
+</body>
+</html>
