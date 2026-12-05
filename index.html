@@ -30,8 +30,8 @@
 
   /* Full screen stage */
   #stage { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; z-index: 10; }
-  #stage[hidden] { display: none; }
-  #full { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #stage[hidden], #menu[hidden] { display: none; }
+  #full { width: 100%; height: 100%; object-fit: contain; }
   #flash { position: absolute; inset: 0; background: red; opacity: 0; pointer-events: none; }
   #stage.ringing #flash { animation: flash .5s infinite alternate; }
   #red {
@@ -127,11 +127,12 @@ function makeTextPhoto() {
   const lines = ($('txt').value.trim() || ' ').split('\n');
   // shrink font until the longest line fits
   let size = 400;
-  do {
+  const fits = () => {
     g.font = `900 ${size}px system-ui, sans-serif`;
-    size -= 8;
-  } while (size > 20 && (Math.max(...lines.map(l => g.measureText(l).width)) > c.width * 0.9
-                         || lines.length * size * 1.15 > c.height * 0.75));
+    return Math.max(...lines.map(l => g.measureText(l).width)) <= c.width * 0.9
+        && lines.length * size * 1.15 <= c.height * 0.75;
+  };
+  while (size > 20 && !fits()) size -= 8;
   g.fillStyle = $('fg').value; g.textAlign = 'center'; g.textBaseline = 'middle';
   const lh = size * 1.15, top = c.height * 0.42 - (lines.length - 1) * lh / 2; // a bit high, leaves room for the button
   lines.forEach((l, i) => g.fillText(l, c.width / 2, top + i * lh));
@@ -148,7 +149,8 @@ function refresh() {
 }
 
 /* ---------- Sound ---------- */
-$('sound').onchange = () => { if ($('sound').value === 'custom') $('soundInput').click(); };
+$('sound').onchange = () => { stopAlarm(); if ($('sound').value === 'custom' && !customURL) $('soundInput').click(); };
+$('soundInput').addEventListener('cancel', () => { if (!customURL) $('sound').value = 'siren'; });
 $('soundInput').onchange = e => {
   const f = e.target.files[0];
   if (!f) return;
@@ -166,7 +168,7 @@ function startAlarm() {
 
   if (type === 'custom') {
     if (!customURL) { $('soundInput').click(); ringing = false; return; }
-    audioEl = new Audio(customURL); audioEl.loop = true; audioEl.play();
+    audioEl = new Audio(customURL); audioEl.loop = true; audioEl.play().catch(() => {});
     return;
   }
 
@@ -230,11 +232,12 @@ $('go').onclick = async () => {
 };
 
 // Red button: press = alarm on, press again = alarm off
-$('red').onclick = () => {
+function toggleRed() {
   if (ringing) return stopAlarm();
   startAlarm();
   if (ringing) $('stage').classList.add('ringing');
-};
+}
+$('red').onclick = e => { toggleRed(); e.currentTarget.blur(); };
 
 function backToMenu() {
   stopAlarm();
@@ -244,7 +247,7 @@ function backToMenu() {
 }
 $('exit').onclick = backToMenu;
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && !$('stage').hidden) backToMenu(); });
-document.addEventListener('keydown', e => { if (e.key === ' ' && !$('stage').hidden) { e.preventDefault(); $('red').click(); } });
+document.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !$('stage').hidden) { e.preventDefault(); if (!e.repeat) toggleRed(); } });
 </script>
 </body>
 </html>
